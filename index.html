@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Road wear calculator · Car weight and pavement damage</title>
+<meta name="description" content="Compare two car weights and see estimated pavement wear per pass using the fourth-power rule.">
+<style>
+  :root { --ink:#133732; --muted:#526963; --green:#00796b; --orange:#bc411b; --line:#d5dfd9; }
+  * { box-sizing:border-box }
+  body { margin:0; color:var(--ink); background:#f6f7f1; font:16px/1.5 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+  main { width:min(1050px,92%); margin:clamp(20px,5vh,64px) auto }
+  header,.row,footer,.field,.actions { display:flex; align-items:center; justify-content:space-between; gap:12px }
+  header { padding-bottom:22px; border-bottom:1px solid var(--line) }
+  h1 { margin:0; font-size:clamp(21px,3vw,32px); letter-spacing:-.045em; line-height:1.15 }
+  .logo { background:var(--ink); border-radius:9px; flex:none }
+  a { color:var(--green); text-underline-offset:4px }
+  header a { white-space:nowrap; font-size:14px; font-weight:600 }
+  .calculator { display:grid; grid-template-columns:31% 1fr; gap:5%; margin:32px 0 }
+  .field { font-weight:650; color:var(--accent); margin-bottom:12px; cursor:pointer }
+  .field::before { content:""; width:11px; height:11px; border-radius:50%; background:currentColor }
+  .weight { display:flex; align-items:baseline; gap:6px; margin-left:auto; color:var(--muted); font-size:14px }
+  input,button { font:inherit; color:var(--ink); cursor:pointer }
+  input[type=number] { width:92px; border:1px solid #bacbc3; border-radius:7px; padding:6px 8px; background:white; font-size:19px; cursor:text }
+  input[type=range] { width:100%; margin:0; accent-color:var(--accent); height:24px }
+  :focus-visible { outline:3px solid #378ac0; outline-offset:3px }
+  .control { margin-bottom:20px }
+  .actions { justify-content:flex-start; margin:4px 0 22px }
+  button { border:1px solid #bacbc3; background:transparent; padding:7px 16px; border-radius:7px; font-weight:600; font-size:14px }
+  button:first-child { background:var(--ink); color:white; border-color:var(--ink) }
+  button:hover { border-color:var(--green); color:var(--green) }
+  button:first-child:hover { background:var(--green); color:white }
+  .result { border-top:1px solid var(--line); padding-top:20px; color:var(--muted) }
+  output { display:block; font-size:clamp(44px,6.2vw,72px); font-weight:700; color:var(--orange); letter-spacing:-.05em; line-height:1.2; margin:4px 0 }
+  output.compact { font-size:clamp(30px,4vw,42px) }
+  #detail { color:var(--ink); margin:4px 0 0 }
+  figure { margin:0; min-width:0; padding:24px; border-radius:16px; border:1px solid var(--line); background:white; display:flex; flex-direction:column }
+  figcaption { font-size:19px; font-weight:650; letter-spacing:-.025em }
+  #plot { position:relative; flex:1; min-height:280px }
+  #chart { position:absolute; width:100%; height:100%; overflow:visible; font:13px system-ui,sans-serif; fill:var(--muted) }
+  .axis { text-align:center; font-size:14px; color:var(--muted) }
+  footer { align-items:flex-start; border-top:1px solid var(--line); padding-top:20px; color:var(--muted); font-size:14px; gap:28px }
+  footer p { margin:0; max-width:67ch }
+  code { color:var(--ink); font-size:15px; white-space:nowrap }
+  @media(max-width:900px) { .calculator { grid-template-columns:280px 1fr; gap:24px } figure { padding:18px } }
+  @media(max-width:740px) {
+    main { max-width:540px }
+    header { padding-bottom:16px }
+    .calculator { grid-template-columns:1fr; margin:22px 0 }
+    .control { margin-bottom:14px }
+    .field { margin-bottom:6px }
+    .actions { margin-bottom:16px }
+    .result { padding-top:12px }
+    footer { flex-direction:column; gap:10px }
+    #plot { min-height:235px }
+    .row { gap:8px }
+    .logo { width:34px; height:34px }
+    header a { font-size:13px }
+  }
+  @media(max-width:370px) { .field { font-size:14px; gap:6px } figure { padding:12px } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="row">
+      <svg class="logo" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+        <path d="M9 37 16 7M35 37 28 7" stroke="white" stroke-width="2.5"/>
+        <path d="M22 37V7" stroke="#ffc76c" stroke-width="3" stroke-dasharray="7 5"/>
+      </svg>
+      <h1>Road wear calculator</h1>
+    </div>
+    <a href="https://github.com/KomHeim/car-weight-to-damage-on-roads">GitHub ↗</a>
+  </header>
+  <div class="calculator">
+    <section aria-label="Car weights">
+      <div class="control" style="--accent:var(--green)">
+        <label class="field" for="reference">Reference car
+          <span class="weight"><input id="reference" type="number" min="1" max="9999" value="1500" inputmode="numeric" required> kg</span>
+        </label>
+        <input type="range" min="1" max="9999" value="1500" aria-label="Reference car weight in kg">
+      </div>
+      <div class="control" style="--accent:var(--orange)">
+        <label class="field" for="comparison">Comparison car
+          <span class="weight"><input id="comparison" type="number" min="1" max="9999" value="2250" inputmode="numeric" required> kg</span>
+        </label>
+        <input type="range" min="1" max="9999" value="2250" aria-label="Comparison car weight in kg">
+      </div>
+      <div class="actions">
+        <button id="swap">⇄ &nbsp;Swap cars</button>
+        <button id="reset">Reset</button>
+      </div>
+      <div class="result" aria-live="polite" aria-atomic="true">
+        Estimated wear per pass
+        <output id="wear" for="comparison reference">—</output>
+        <p id="detail"></p>
+        <noscript>Enable JavaScript to compare weights.</noscript>
+      </div>
+    </section>
+    <figure>
+      <figcaption>Wear relative to the reference car</figcaption>
+      <div id="plot"><svg id="chart" role="img" aria-label="Relative pavement wear by car weight"></svg></div>
+      <div class="axis">Car weight (kg)</div>
+    </figure>
+  </div>
+  <footer>
+    <code>(comparison / reference)⁴</code>
+    <p>The <a href="https://www.gov.uk/research-for-development-outputs/orn40-a-guide-to-axle-load-surveys-and-traffic-counts-for-determining-traffic-loading-on-pavements">fourth-power rule</a> estimates wear for one pass on the same road. It assumes both cars have the same number of axles and the same weight distribution. Actual wear varies with pavement and tire conditions.</p>
+  </footer>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const reference = byId('reference'), comparison = byId('comparison');
+  const chart = byId('chart'), wear = byId('wear'), detail = byId('detail');
+  const inputs = [reference, comparison];
+  const sliders = [...document.querySelectorAll('input[type=range]')];
+  const kg = n => n.toLocaleString('en-US');
+  const relativeWear = (weight, baseline) => (weight / baseline) ** 4;
+
+  function draw(ref, car) {
+    const width = chart.clientWidth, height = chart.clientHeight;
+    const left = 64, right = width - 25, top = 26, bottom = height - 33;
+    const heaviest = Math.max(ref, car);
+    const step = 5 * 10 ** Math.floor(Math.log10(heaviest / 5));
+    const peak = Math.ceil(heaviest / step) * step;
+    const ceiling = Math.ceil(relativeWear(peak, ref));
+    const x = w => left + (right - left) * w / peak;
+    const y = w => bottom - (bottom - top) * relativeWear(w, ref) / ceiling;
+    const ticks = width < 400 ? 2 : 5;
+    let grid = '';
+    for (let i = 0; i <= 4; i++) {
+      const row = bottom - (bottom - top) * i / 4;
+      const value = Number((ceiling * i / 4).toPrecision(3));
+      const label = value >= 10000 ? value.toExponential(1) : value;
+      grid += `<path d="M${left} ${row}H${right}" stroke="#dbe4de"/>
+        <text x="${left-9}" y="${row+4}" text-anchor="end">${label}×</text>`;
+    }
+    for (let i = 0; i <= ticks; i++) {
+      const w = peak * i / ticks;
+      grid += `<path d="M${x(w)} ${top}V${bottom}" stroke="#dbe4de" stroke-dasharray="3 4"/>
+        <text x="${x(w)}" y="${bottom+23}" text-anchor="middle">${kg(w)}</text>`;
+    }
+    const curve = Array.from({length: 121}, (_, i) => {
+      const w = peak * i / 120;
+      return `${x(w)},${y(w)}`;
+    }).join(' ');
+    const marker = (w, color, radius) => `
+      <path d="M${x(w)} ${y(w)}V${bottom}" stroke="${color}" stroke-width="2" stroke-dasharray="5 4"/>
+      <circle cx="${x(w)}" cy="${y(w)}" r="${radius}" fill="${color}" stroke="white" stroke-width="2">
+        <title>${kg(w)} kg</title>
+      </circle>`;
+    chart.innerHTML = `<polygon points="${curve} ${right},${bottom}" fill="#e3f0e9"/>
+      ${grid}<polyline points="${curve}" fill="none" stroke="#133732" stroke-width="3"/>
+      ${marker(ref,'#00796b',ref === car ? 11 : 7)}${marker(car,'#bc411b',7)}`;
+  }
+
+  function update() {
+    inputs.forEach((field, i) => {
+      if (field.validity.valid) sliders[i].value = field.value;
+    });
+    if (inputs.some(field => !field.validity.valid)) {
+      wear.value = '—';
+      detail.textContent = 'Enter whole weights from 1 to 9,999 kg.';
+      chart.replaceChildren();
+      return;
+    }
+    const ref = reference.valueAsNumber, car = comparison.valueAsNumber;
+    const ratio = relativeWear(car, ref);
+    wear.value = (ratio < 0.01 || ratio >= 10000 ? ratio.toExponential(2) : ratio.toFixed(2)) + '×';
+    wear.classList.toggle('compact', wear.value.length > 7);
+    const difference = Math.abs(car - ref);
+    detail.textContent = difference === 0 ? 'Both cars weigh the same.' :
+      `The comparison car is ${kg(difference)} kg ${car > ref ? 'heavier' : 'lighter'}.`;
+    draw(ref, car);
+  }
+
+  inputs.forEach((field, i) => {
+    field.addEventListener('input', update);
+    sliders[i].addEventListener('input', () => {
+      field.value = sliders[i].value;
+      update();
+    });
+  });
+  byId('swap').onclick = () => {
+    [reference.value, comparison.value] = [comparison.value, reference.value];
+    update();
+  };
+  byId('reset').onclick = () => {
+    inputs.forEach(field => field.value = field.defaultValue);
+    update();
+  };
+  new ResizeObserver(update).observe(byId('plot'));
+  update();
+</script>
+</body>
+</html>
