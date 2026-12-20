@@ -1,10 +1,12 @@
 # Car weight and road wear
 
+**[Try the live calculator](https://komheim.github.io/car-weight-to-damage-on-roads/)** · Adjust both weights in your browser and watch the curve update.
+
 How much difference does an extra 750 kg make? Going from 1,500 to 2,250 kg makes a car **50% heavier**. The fourth-power model estimates **5.06 times as much pavement wear per pass**.
 
 ![The Python calculator plots a 1,500 kg reference car and a 2,250 kg comparison car on the wear curve.](docs/calculator.png)
 
-## Run the calculator
+## Run the Python calculator
 
 Download [road_wear.py](road_wear.py) and run it with Python 3. The interactive chart uses Tkinter. No third-party packages are required.
 
