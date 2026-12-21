@@ -1,9 +1,131 @@
-"""Estimate relative pavement wear for cars with matching axle load splits."""
+"""Estimate relative pavement wear by car weight or explicit axle loads."""
 
 import argparse
 import math
 
 DEFAULT_REFERENCE = 1500
+
+
+RESULT = "Estimated relative pavement wear per pass"
+LIMITS = (
+    "This simplified index compares one pass on the same road. It does not measure "
+    "damage, give official ESAL values, estimate repair costs or propose a road tax. "
+    "It ignores axle-group interactions, tires and pavement conditions."
+)
+
+
+def axle_score(loads):
+    """Sum the fourth powers of explicit loaded axle weights in kg."""
+    if not loads:
+        raise ValueError("Enter at least one axle per vehicle.")
+    if any(not math.isfinite(load) or load <= 0 for load in loads):
+        raise ValueError("Each axle load must be a positive, finite number in kg.")
+    try:
+        score = sum(load ** 4 for load in loads)
+    except OverflowError as error:
+        raise ValueError("Axle load is outside the supported numeric range.") from error
+    if not score or not math.isfinite(score):
+        raise ValueError("Axle loads are outside the supported numeric range.")
+    return score
+
+
+def axle_wear(loads, reference):
+    ratio = axle_score(loads) / axle_score(reference)
+    if not math.isfinite(ratio) or ratio == 0:
+        raise ValueError("Wear ratio is outside the supported numeric range.")
+    return ratio
+
+
+def total_kg(loads):
+    total = float(sum(loads))
+    return f"{int(total) if total.is_integer() else total:,} kg"
+
+
+def format_axle_wear(ratio):
+    if ratio < 0.0001 or ratio >= 1e10:
+        return f"{ratio:.4e}×"
+    return f"{ratio:,.4f}".rstrip("0").rstrip(".") + "×"
+
+
+def parse_loads(values):
+    try:
+        loads = [float(value) for value in values]
+    except ValueError as error:
+        raise ValueError("Enter a number in kg for every axle.") from error
+    axle_score(loads)
+    return loads
+
+
+def show_axles(tk, root):
+    window = tk.Toplevel(root)
+    window.title("Compare by axle load")
+    window.configure(bg=PAPER, padx=20, pady=16)
+    tk.Label(window, text="Enter the loaded weight of each axle in kg.", bg=PAPER).pack()
+    columns = tk.Frame(window, bg=PAPER)
+    columns.pack(pady=12)
+    result = tk.StringVar()
+    vehicles = []
+
+    def refresh(*_):
+        valid = []
+        errors = []
+        for name, rows, total in vehicles:
+            try:
+                loads = parse_loads([value.get() for value in rows])
+                total.set(f"Total: {total_kg(loads)}")
+                valid.append(loads)
+            except ValueError as error:
+                total.set("Total: —")
+                errors.append(f"{name}: {error}")
+        if len(vehicles) < 2:
+            return
+        if errors:
+            result.set(errors[0])
+            return
+        try:
+            result.set(format_axle_wear(axle_wear(valid[1], valid[0])))
+        except ValueError as error:
+            result.set(str(error))
+
+    def vehicle(name, color):
+        box = tk.Frame(columns, bg="white", padx=12, pady=10)
+        box.pack(side="left", anchor="n", padx=6)
+        tk.Label(box, text=name, fg=color, bg="white").pack()
+        fields = tk.Frame(box, bg="white")
+        fields.pack()
+        total = tk.StringVar()
+        rows = []
+        vehicles.append((name, rows, total))
+
+        def remove(value, row):
+            rows.remove(value)
+            row.destroy()
+            for i, child in enumerate(fields.winfo_children(), 1):
+                child.winfo_children()[0].configure(text=f"Axle {i}")
+            refresh()
+
+        def add():
+            value = tk.StringVar()
+            rows.append(value)
+            row = tk.Frame(fields, bg="white")
+            row.pack(pady=4)
+            tk.Label(row, text=f"Axle {len(rows)}", bg="white").pack(side="left")
+            tk.Entry(row, textvariable=value, width=11).pack(side="left", padx=6)
+            tk.Button(row, text="Remove", command=lambda: remove(value, row)).pack()
+            value.trace_add("write", refresh)
+            refresh()
+
+        tk.Button(box, text="+ Add axle", command=add).pack(pady=6)
+        tk.Label(box, textvariable=total, bg="white").pack()
+        add()
+        add()
+
+    vehicle("Reference (1×)", TEAL)
+    vehicle("Comparison", ORANGE)
+    tk.Label(window, text=RESULT, bg=PAPER, fg=INK).pack()
+    tk.Label(window, textvariable=result, fg=ORANGE, bg=PAPER, wraplength=500,
+             font=("Arial", -18, "bold")).pack(pady=6)
+    tk.Label(window, text=LIMITS, wraplength=500, bg=PAPER, fg=MUTED).pack()
 
 
 def relative_wear(weight, reference=DEFAULT_REFERENCE):
@@ -83,6 +205,11 @@ def show_chart(tk, reference):
         return tk.Label(parent, text=title, font=("Arial", -size, style),
                         bg=parent["bg"], fg=color, anchor="w", padx=0, pady=0)
 
+    note = text(root, "Quick mode assumes equal axle counts and the same proportional load split. " + LIMITS,
+                14, MUTED)
+    note.configure(wraplength=790, justify="left")
+    note.pack(side="bottom", anchor="w", pady=(12, 0))
+
     header = tk.Frame(root, bg=PAPER)
     header.pack(fill="x", pady=(0, 22))
     icon = tk.Canvas(header, width=40, height=40, bg=INK, highlightthickness=0)
@@ -140,6 +267,8 @@ def show_chart(tk, reference):
     for value in (baseline, selected):
         value.trace_add("write", refresh)
     refresh()
+    tk.Button(panel, text="Compare by axle load", command=lambda: show_axles(tk, root),
+              bg=INK, fg="white").pack(fill="x", pady=8)
     root.mainloop()
 
 
@@ -147,9 +276,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("weights", type=kilograms, nargs="*", metavar="KG",
                         help="car weights in kg (omit to open the interactive chart)")
-    parser.add_argument("-r", "--reference", type=kilograms, default=DEFAULT_REFERENCE,
-                        metavar="KG", help="reference weight in kg (default: %(default)s)")
+    parser.add_argument("-r", "--reference", type=kilograms,
+                        metavar="KG", help=f"reference weight in kg (default: {DEFAULT_REFERENCE})")
+    parser.add_argument("--axles", nargs="+", metavar="KG",
+                        help="Compare by axle load (one loaded weight per axle)")
+    parser.add_argument("--reference-axles", nargs="+", metavar="KG",
+                        help="loaded axle weights of the reference vehicle")
     args = parser.parse_args()
+    if args.axles is not None or args.reference_axles is not None:
+        if not args.axles or not args.reference_axles or args.weights or args.reference is not None:
+            parser.error("Use --axles and --reference-axles together without total weights.")
+        try:
+            ref = parse_loads(args.reference_axles)
+            loads = parse_loads(args.axles)
+            ratio = axle_wear(loads, ref)
+        except ValueError as error:
+            parser.error(str(error))
+        print("Compare by axle load")
+        print(f"Reference: {total_kg(ref)} (1×)   Comparison: {total_kg(loads)}")
+        print(f"{RESULT}: {format_axle_wear(ratio)}")
+        print(LIMITS)
+        return
+    if args.reference is None:
+        args.reference = DEFAULT_REFERENCE
     if not args.weights:
         try:
             import tkinter as tk

@@ -27,9 +27,9 @@
   .control { margin-bottom:20px }
   .actions { justify-content:flex-start; margin:4px 0 22px }
   button { border:1px solid #bacbc3; background:transparent; padding:7px 16px; border-radius:7px; font-weight:600; font-size:14px }
-  button:first-child { background:var(--ink); color:white; border-color:var(--ink) }
+  .actions button:first-child, .modes [aria-pressed=true] { background:var(--ink); color:white; border-color:var(--ink) }
   button:hover { border-color:var(--green); color:var(--green) }
-  button:first-child:hover { background:var(--green); color:white }
+  .actions button:first-child:hover, .modes [aria-pressed=true]:hover { background:var(--green); color:white }
   .result { border-top:1px solid var(--line); padding-top:20px; color:var(--muted) }
   output { display:block; font-size:clamp(44px,6.2vw,72px); font-weight:700; color:var(--orange); letter-spacing:-.05em; line-height:1.2; margin:4px 0 }
   output.compact { font-size:clamp(30px,4vw,42px) }
@@ -58,6 +58,22 @@
     header a { font-size:13px }
   }
   @media(max-width:370px) { .field { font-size:14px; gap:6px } figure { padding:12px } }
+  [hidden] { display:none !important }
+  .modes { display:flex; gap:8px; margin:22px 0 }
+  .vehicles { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:20px; margin:22px 0 }
+  fieldset { min-width:0; margin:0; background:white; border:1px solid var(--line); border-radius:14px; padding:16px 22px }
+  legend { color:var(--accent); font-weight:700; padding:0 6px }
+  .loads .row { margin-bottom:12px }
+  .loads label { display:flex; align-items:center; gap:8px; flex:1 }
+  .loads input[type=number] { margin-left:auto; width:clamp(92px,12vw,140px) }
+  .loads button { border:none; color:var(--muted); padding:6px }
+  fieldset > .row { border-top:1px solid var(--line); padding-top:14px; flex-wrap:wrap }
+  strong { color:var(--accent); overflow-wrap:anywhere }
+  small { color:var(--orange); display:block }
+  #axles { margin-bottom:22px }
+  #shortcut[hidden] + p { max-width:none }
+  #axleWear { overflow-wrap:anywhere }
+  @media(max-width:400px) { fieldset { padding:12px } .loads .row { font-size:14px; gap:4px } }
 </style>
 </head>
 <body>
@@ -72,7 +88,34 @@
     </div>
     <a href="https://github.com/KomHeim/car-weight-to-damage-on-roads">GitHub ↗</a>
   </header>
-  <div class="calculator">
+  <div class="modes" role="group" aria-label="Comparison mode">
+    <button aria-pressed="true" aria-controls="quick">Quick car comparison</button>
+    <button aria-pressed="false" aria-controls="axles">Compare by axle load</button>
+  </div>
+  <section id="axles" hidden>
+    <p>Enter the loaded weight of each axle in kilograms. Use one row per axle for a car, bus or truck.</p>
+    <div class="vehicles">
+      <fieldset style="--accent:var(--green)">
+        <legend>Reference vehicle · 1×</legend>
+        <div class="loads"></div>
+        <div class="row"><button>+ Add axle</button><strong></strong></div>
+        <small role="alert"></small>
+      </fieldset>
+      <fieldset style="--accent:var(--orange)">
+        <legend>Comparison vehicle</legend>
+        <div class="loads"></div>
+        <div class="row"><button>+ Add axle</button><strong></strong></div>
+        <small role="alert"></small>
+      </fieldset>
+    </div>
+    <div class="result" aria-live="polite">
+      Estimated relative pavement wear per pass
+      <output id="axleWear">—</output>
+      Each vehicle’s score is the sum of its axle loads raised individually to the fourth power.
+      Divide the comparison score by the reference score.
+    </div>
+  </section>
+  <div id="quick" class="calculator">
     <section aria-label="Car weights">
       <div class="control" style="--accent:var(--green)">
         <label class="field" for="reference">Reference car
@@ -104,8 +147,8 @@
     </figure>
   </div>
   <footer>
-    <code>(comparison / reference)⁴</code>
-    <p>The <a href="https://www.gov.uk/research-for-development-outputs/orn40-a-guide-to-axle-load-surveys-and-traffic-counts-for-determining-traffic-loading-on-pavements">fourth-power rule</a> estimates wear for one pass on the same road. It assumes both cars have the same number of axles and the same weight distribution. Actual wear varies with pavement and tire conditions.</p>
+    <div id="shortcut"><code>(comparison / reference)⁴</code><br>Quick mode assumes equal axle counts and the same proportional load distribution.</div>
+    <p>The <a href="https://www.gov.uk/research-for-development-outputs/orn40-a-guide-to-axle-load-surveys-and-traffic-counts-for-determining-traffic-loading-on-pavements">fourth-power rule</a> gives a simplified index for one pass on the same road. It does not measure damage, give official ESAL values, estimate repair costs or propose a road tax. It ignores axle-group interactions, tires and pavement conditions.</p>
   </footer>
 </main>
 <script>
@@ -189,6 +232,77 @@
     inputs.forEach(field => field.value = field.defaultValue);
     update();
   };
+  const modes = document.querySelectorAll('.modes button');
+  modes.forEach(button => button.onclick = () => {
+    modes.forEach(mode => {
+      mode.setAttribute('aria-pressed', mode === button);
+      byId(mode.getAttribute('aria-controls')).hidden = mode !== button;
+    });
+    byId('shortcut').hidden = byId('quick').hidden;
+    if (!byId('quick').hidden) update();
+  });
+
+  function axleScore(loads) {
+    if (!loads.length) throw new Error('Add at least one axle.');
+    if (loads.some(kg => !Number.isFinite(kg) || kg <= 0))
+      throw new Error('Enter a positive, finite weight in kg for every axle.');
+    const score = loads.reduce((sum, kg) => sum + kg ** 4, 0);
+    if (!Number.isFinite(score) || !score) throw new Error('Axle loads are outside the supported numeric range.');
+    return score;
+  }
+
+  const vehicles = [...document.querySelectorAll('#axles fieldset')];
+  function updateAxles() {
+    const scores = vehicles.map(box => {
+      const loads = [...box.querySelectorAll('input')].map(input => input.valueAsNumber);
+      const error = box.querySelector('small'), total = box.querySelector('strong');
+      try {
+        const score = axleScore(loads);
+        total.textContent = 'Total: ' + loads.reduce((a,b) => a+b, 0).toLocaleString('en-US', {maximumSignificantDigits:15}) + ' kg';
+        error.textContent = '';
+        return score;
+      } catch (e) {
+        total.textContent = 'Total: —';
+        error.textContent = e.message;
+        return null;
+      }
+    });
+    const output = byId('axleWear');
+    output.value = '—';
+    if (scores.includes(null)) return;
+    const ratio = scores[1] / scores[0];
+    if (!Number.isFinite(ratio) || !ratio) {
+      vehicles[1].querySelector('small').textContent = 'Wear ratio is outside the supported numeric range.';
+      return;
+    }
+    output.value = (ratio < 0.0001 || ratio >= 1e10 ? ratio.toExponential(4) :
+      ratio.toLocaleString('en-US', {maximumFractionDigits:4})) + '×';
+    output.classList.toggle('compact', output.value.length > 10);
+  }
+
+  vehicles.forEach(box => {
+    const list = box.querySelector('.loads');
+    function renumber() {
+      [...list.children].forEach((row, i) => {
+        row.querySelector('span').textContent = 'Axle ' + (i+1);
+        row.querySelector('button').setAttribute('aria-label', 'Remove axle ' + (i+1));
+      });
+      updateAxles();
+    }
+    function add() {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = '<label><span></span><input type="number" step="any" inputmode="decimal" required> kg</label><button>Remove</button>';
+      row.querySelector('button').onclick = () => { row.remove(); renumber(); };
+      list.append(row);
+      renumber();
+      return row.querySelector('input');
+    }
+    box.querySelector('button').onclick = () => add().focus();
+    list.oninput = updateAxles;
+    add();
+    add();
+  });
   new ResizeObserver(update).observe(byId('plot'));
   update();
 </script>
